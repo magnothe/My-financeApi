@@ -15,7 +15,8 @@
     "db:seed": "sequelize-cli db:seed:all",
     "db:reset": "sequelize-cli db:migrate:undo:all && sequelize-cli db:migrate && sequelize-cli db:seed:all",
     "test": "jest --runInBand",
-    "db:schema": "node scripts/export-schema.js"
+    "db:schema": "node scripts/export-schema.js",
+    "email:test": "node scripts/test-email.js"
   },
   "jest": {
     "testEnvironment": "node",

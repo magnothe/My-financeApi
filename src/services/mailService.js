@@ -15,7 +15,8 @@ function getTransporter() {
       host: process.env.SMTP_HOST,
       port,
       secure: process.env.SMTP_SECURE ? process.env.SMTP_SECURE === 'true' : port === 465,
-      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+      // Senhas de app do Gmail são exibidas com espaços ("abcd efgh ijkl mnop"): removemos
+      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS.replace(/\s+/g, '') },
     });
   }
   return transporter;
@@ -43,6 +44,7 @@ async function send({ to, subject, html, text }) {
     return { sent: false };
   }
   await getTransporter().sendMail({
+    // No Gmail o remetente precisa ser o próprio endereço autenticado (ou um alias verificado)
     from: process.env.MAIL_FROM || `MyFinance <${process.env.SMTP_USER}>`,
     to, subject, html, text,
   });
