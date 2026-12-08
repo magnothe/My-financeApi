@@ -2,7 +2,7 @@
 
 API REST do **MyFinance** — *sua vida financeira organizada em um só lugar*.
 
-> 🌐 **Aplicação:** https://myfinance-web.vercel.app · **API:** https://myfinance-api.vercel.app/api/health
+> 🌐 **Aplicação:** https://myfinance-web-mocha.vercel.app · **API:** https://myfinance-api-one.vercel.app/api/health
 >
 > Frontend: [magnothe/My-finance](https://github.com/magnothe/My-finance)
 

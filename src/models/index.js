@@ -2,7 +2,8 @@ const { Sequelize } = require('sequelize');
 const env = process.env.NODE_ENV || 'development';
 const config = require('../config/database')[env];
 
-const sequelize = new Sequelize(process.env[config.use_env_variable], config);
+// dialectModule explícito: bundlers serverless (Vercel) não detectam o require dinâmico do 'pg'
+const sequelize = new Sequelize(process.env[config.use_env_variable], { ...config, dialectModule: require('pg') });
 
 const db = {
   User: require('./User')(sequelize),
