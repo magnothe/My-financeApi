@@ -5,6 +5,7 @@ const { Op, fn, col, where } = require('sequelize');
 const { User, PasswordReset, sequelize } = require('../models');
 const { jwtSecret, jwtExpiresIn, frontendUrl, isProduction } = require('../config/env');
 const AppError = require('../utils/AppError');
+const mailService = require('./mailService');
 
 const SALT_ROUNDS = 10;
 const RESET_TTL_MS = 60 * 60 * 1000; // 1 hora
@@ -47,11 +48,14 @@ async function forgotPassword({ email }) {
   await PasswordReset.create({ user_id: user.id, token_hash: sha256(token), expires_at: new Date(Date.now() + RESET_TTL_MS) });
 
   const resetUrl = `${frontendUrl}/redefinir-senha?token=${token}`;
-  if (!isProduction) {
-    console.info(`[forgot-password] Link de redefinição para ${user.email}: ${resetUrl}`);
-    response.dev_reset_url = resetUrl;
+  try {
+    const { sent } = await mailService.sendPasswordReset(user, resetUrl);
+    // Sem SMTP em desenvolvimento, devolve o link para facilitar os testes (nunca em produção)
+    if (!sent && !isProduction) response.dev_reset_url = resetUrl;
+  } catch (err) {
+    console.error('[forgot-password] falha ao enviar e-mail:', err.message);
+    if (!isProduction) response.dev_reset_url = resetUrl;
   }
-  // TODO: integrar serviço de e-mail (SMTP/Resend) para enviar `resetUrl` em produção.
   return response;
 }
 

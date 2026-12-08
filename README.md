@@ -22,11 +22,15 @@ API REST do **MyFinance** — *sua vida financeira organizada em um só lugar*.
 | Metas financeiras (aportes e retiradas) | ✅ |
 | Orçamento mensal com alertas de 80% / estouro | ✅ |
 | Painel administrativo | ✅ |
-| Despesas recorrentes, cartões, faturas, parcelamentos | 🔜 próxima etapa |
+| Despesas recorrentes (geração automática sem duplicar) | ✅ |
+| Cartões de crédito, faturas e compras parceladas | ✅ |
+| Recuperação de senha por e-mail (SMTP) | ✅ |
 
 ## Como rodar localmente
 
-Pré-requisitos: Node.js 20+ e um PostgreSQL acessível.
+Pré-requisitos: Node.js 20+ e um PostgreSQL acessível (local ou um banco gratuito no [Neon](https://neon.tech)).
+
+> Documentação do banco (diagrama ER, tabelas e garantias): [docs/DATABASE.md](docs/DATABASE.md) · DDL completo: [docs/schema.sql](docs/schema.sql)
 
 ```bash
 npm install
@@ -82,6 +86,8 @@ src/
 - **Dinheiro em centavos.** O banco usa `DECIMAL(14,2)`; no JavaScript todo cálculo é feito em inteiros (centavos) — ver `src/utils/money.js`.
 - **Transações Sequelize** em toda operação que altera mais de um registro.
 - **Constraints no banco**: `CHECK amount > 0`, status válidos por tipo, data de pagamento obrigatória quando efetivado, contas de origem/destino distintas, e-mail único case-insensitive.
+- **Cartões sem dupla contagem.** A compra é a despesa (por parcela, no mês da fatura); o pagamento da fatura é só saída de caixa. A VIEW `expense_entries` unifica lançamentos e parcelas para dashboard, orçamento e relatórios.
+- **Recorrências** são materializadas como despesas pendentes até 30 dias à frente, pelo job (a cada 6h no servidor, diário pelo Vercel Cron) e sob demanda — o índice único impede duplicar um período.
 - **Status "vencida"** é calculado (despesa pendente com vencimento passado), não gravado — não fica desatualizado.
 
 ## Endpoints
@@ -110,7 +116,14 @@ Filtros: `type, status (pending|paid|received|cancelled|overdue), category_id, a
 
 **Orçamentos** — `GET|POST /budgets`, `GET|PUT|DELETE /budgets/:id`, `GET /budgets/:id/progress`
 
-**Relatórios** — `GET /reports/income`, `/expenses`, `/cash-flow`, `/goals`, `/export/csv?type=income|expense|all`
+**Recorrências** — `GET|POST /recurrences`, `GET|PUT|DELETE /recurrences/:id` (DELETE encerra), `PATCH /recurrences/:id/pause`, `PATCH /recurrences/:id/resume`
+O `PUT` aceita `apply_to: "future" | "future_and_pending"` (RN044).
+
+**Cartões e faturas** — `GET|POST /credit-cards`, `GET|PUT|DELETE /credit-cards/:id`, `GET /credit-cards/:id/invoices`, `GET /invoices`, `GET /invoices/:id`, `PATCH /invoices/:id/pay`
+
+**Compras parceladas** — `GET|POST /purchases`, `GET /purchases/:id`, `GET /purchases/:id/installments`, `DELETE /purchases/:id` (cancela)
+
+**Relatórios** — `GET /reports/income`, `/expenses`, `/cash-flow`, `/credit-cards`, `/goals`, `/export/csv?type=income|expense|all`
 Filtros combináveis: `start_date, end_date, category_id, account_id, status`
 
 **Admin** (perfil `admin`) — `GET /admin/stats`, `GET /admin/users`, `GET /admin/users/:id`, `PATCH /admin/users/:id/status`, `GET|POST /admin/categories`, `PUT|DELETE /admin/categories/:id`
@@ -119,12 +132,24 @@ Filtros combináveis: `start_date, end_date, category_id, account_id, status`
 
 Erros seguem o formato `{ "error": "mensagem", "details": [{ "field": "...", "message": "..." }] }`.
 
-## Deploy (ex.: Render + Neon/Supabase)
+## Deploy (Vercel + Neon)
 
-1. Crie um banco PostgreSQL e copie a connection string.
-2. Crie um *Web Service* apontando para este repositório.
-   - Build: `npm install`
-   - Start: `npm run db:migrate && npm run db:seed && npm start`
-3. Variáveis: `NODE_ENV=production`, `DATABASE_URL`, `DB_SSL=true`, `JWT_SECRET` (longa e aleatória), `CORS_ORIGIN` e `FRONTEND_URL` (URL do frontend), `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `SEED_DEMO`.
+A API roda na Vercel como função serverless (`api/index.js` exporta o app Express; `vercel.json` redireciona tudo para ela e agenda o cron das recorrências). O banco é PostgreSQL no Neon.
 
-> Recuperação de senha: sem serviço de e-mail configurado, o link aparece no log do servidor (e na resposta, fora de produção). Integrar SMTP/Resend está nos próximos passos.
+1. Crie o banco no Neon e copie a string de conexão **com pooling**.
+2. Rode as migrations a partir da sua máquina com a string no `.env`: `npm run db:migrate && npm run db:seed`.
+3. Importe este repositório na Vercel e configure as variáveis:
+
+| Variável | Valor |
+| --- | --- |
+| `NODE_ENV` | `production` |
+| `DATABASE_URL` | string do Neon (pooler, `sslmode=verify-full`) |
+| `DB_SSL` | `true` |
+| `JWT_SECRET` | texto longo e aleatório |
+| `CORS_ORIGIN` / `FRONTEND_URL` | URL do frontend |
+| `CRON_SECRET` | texto aleatório (a Vercel envia no cron) |
+| `SMTP_*`, `MAIL_FROM` | opcional — e-mail de recuperação de senha |
+
+> Recuperação de senha: com `SMTP_HOST/SMTP_USER/SMTP_PASS` configurados o link vai por e-mail. Sem SMTP, em desenvolvimento o link aparece na tela e no log; em produção ele não é exposto.
+
+Também funciona em Render/Railway: `npm start` sobe o servidor tradicional (com o job de recorrências a cada 6h).

@@ -8,6 +8,7 @@ module.exports = (sequelize) => {
       Transaction.belongsTo(db.Account, { foreignKey: 'account_id', as: 'account' });
       Transaction.belongsTo(db.Category, { foreignKey: 'category_id', as: 'category' });
       Transaction.hasMany(db.FinancialMovement, { foreignKey: 'transaction_id', as: 'movements' });
+      Transaction.belongsTo(db.RecurringExpense, { foreignKey: 'recurrence_id', as: 'recurrence' });
     }
 
     /** RN037: despesa pendente com vencimento no passado é considerada vencida. */
@@ -30,6 +31,7 @@ module.exports = (sequelize) => {
     payment_date: DataTypes.DATEONLY,
     status: { type: DataTypes.STRING(10), allowNull: false, defaultValue: 'pending', validate: { isIn: [['pending', 'paid', 'received', 'cancelled']] } },
     notes: DataTypes.TEXT,
+    recurrence_id: DataTypes.INTEGER,
   }, { sequelize, tableName: 'transactions', underscored: true });
 
   return Transaction;

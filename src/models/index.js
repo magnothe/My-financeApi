@@ -16,6 +16,11 @@ const db = {
   GoalContribution: require('./GoalContribution')(sequelize),
   Budget: require('./Budget')(sequelize),
   BudgetCategory: require('./BudgetCategory')(sequelize),
+  CreditCard: require('./CreditCard')(sequelize),
+  Invoice: require('./Invoice')(sequelize),
+  Purchase: require('./Purchase')(sequelize),
+  Installment: require('./Installment')(sequelize),
+  RecurringExpense: require('./RecurringExpense')(sequelize),
 };
 
 Object.values(db).forEach((model) => model.associate?.(db));

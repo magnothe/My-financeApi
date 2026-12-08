@@ -6,6 +6,8 @@ const { serializeTransaction } = require('../utils/serialize');
 const accountService = require('./accountService');
 const budgetService = require('./budgetService');
 const goalService = require('./goalService');
+const creditCardService = require('./creditCardService');
+const recurrenceService = require('./recurrenceService');
 const { INCLUDE } = require('./transactionService');
 
 const resolvePeriod = ({ month, year } = {}) => {
@@ -17,17 +19,24 @@ const resolvePeriod = ({ month, year } = {}) => {
 async function summary(userId, query) {
   const period = resolvePeriod(query);
   const { start, end } = monthRange(period.year, period.month);
+  await recurrenceService.generateDue(userId); // garante recorrências em dia mesmo sem o job
+  // Receitas vêm de transactions; despesas da VIEW expense_entries (lançamentos + parcelas de cartão)
   const [row] = await sequelize.query(
-    `SELECT
-       COALESCE(SUM(amount) FILTER (WHERE type='income'  AND status <> 'cancelled' AND competence_date BETWEEN :start AND :end), 0) AS income_forecast,
-       COALESCE(SUM(amount) FILTER (WHERE type='income'  AND status = 'received' AND payment_date BETWEEN :start AND :end), 0) AS income_received,
-       COALESCE(SUM(amount) FILTER (WHERE type='income'  AND status = 'pending'  AND competence_date BETWEEN :start AND :end), 0) AS income_pending,
-       COALESCE(SUM(amount) FILTER (WHERE type='expense' AND status <> 'cancelled' AND competence_date BETWEEN :start AND :end), 0) AS expense_forecast,
-       COALESCE(SUM(amount) FILTER (WHERE type='expense' AND status = 'paid'     AND payment_date BETWEEN :start AND :end), 0) AS expense_paid,
-       COALESCE(SUM(amount) FILTER (WHERE type='expense' AND status = 'pending'  AND competence_date BETWEEN :start AND :end), 0) AS expense_pending,
-       COALESCE(SUM(amount) FILTER (WHERE type='expense' AND status = 'pending'  AND COALESCE(due_date, competence_date) < :today), 0) AS expense_overdue,
-       COUNT(*) FILTER (WHERE status <> 'cancelled' AND competence_date BETWEEN :start AND :end) AS transactions_count
-     FROM transactions WHERE user_id = :userId`,
+    `SELECT i.*, e.*, (i.income_count + e.expense_count) AS transactions_count FROM
+      (SELECT
+         COALESCE(SUM(amount) FILTER (WHERE status <> 'cancelled' AND competence_date BETWEEN :start AND :end), 0) AS income_forecast,
+         COALESCE(SUM(amount) FILTER (WHERE status = 'received' AND payment_date BETWEEN :start AND :end), 0) AS income_received,
+         COALESCE(SUM(amount) FILTER (WHERE status = 'pending'  AND competence_date BETWEEN :start AND :end), 0) AS income_pending,
+         COUNT(*) FILTER (WHERE status <> 'cancelled' AND competence_date BETWEEN :start AND :end) AS income_count
+       FROM transactions WHERE user_id = :userId AND type = 'income') i,
+      (SELECT
+         COALESCE(SUM(amount) FILTER (WHERE status <> 'cancelled' AND competence_date BETWEEN :start AND :end), 0) AS expense_forecast,
+         COALESCE(SUM(amount) FILTER (WHERE status = 'paid'    AND payment_date BETWEEN :start AND :end), 0) AS expense_paid,
+         COALESCE(SUM(amount) FILTER (WHERE status = 'pending' AND competence_date BETWEEN :start AND :end), 0) AS expense_pending,
+         COALESCE(SUM(amount) FILTER (WHERE status = 'pending' AND source = 'transaction' AND COALESCE(due_date, competence_date) < :today), 0) AS expense_overdue,
+         COALESCE(SUM(amount) FILTER (WHERE status = 'pending' AND source = 'card' AND competence_date BETWEEN :start AND :end), 0) AS card_pending,
+         COUNT(*) FILTER (WHERE status <> 'cancelled' AND competence_date BETWEEN :start AND :end) AS expense_count
+       FROM expense_entries WHERE user_id = :userId) e`,
     { replacements: { userId, start, end, today: today() }, type: QueryTypes.SELECT },
   );
 
@@ -42,6 +51,7 @@ async function summary(userId, query) {
       paid: centsToNumber(c('expense_paid')),
       pending: centsToNumber(c('expense_pending')),
       overdue: centsToNumber(c('expense_overdue')),
+      card_pending: centsToNumber(c('card_pending')),
     },
     // RN010: resultado = receitas recebidas - despesas pagas no período
     result: centsToNumber(c('income_received') - c('expense_paid')),
@@ -56,10 +66,15 @@ async function monthlyComparison(userId, query) {
   const { start } = monthRange(months[0].year, months[0].month);
   const { end } = monthRange(period.year, period.month);
   const rows = await sequelize.query(
-    `SELECT to_char(payment_date, 'YYYY-MM') AS ym, type, SUM(amount) AS total
+    `SELECT to_char(payment_date, 'YYYY-MM') AS ym, 'income' AS type, SUM(amount) AS total
        FROM transactions
-      WHERE user_id = :userId AND status IN ('paid','received') AND payment_date BETWEEN :start AND :end
-      GROUP BY 1, 2`,
+      WHERE user_id = :userId AND type = 'income' AND status = 'received' AND payment_date BETWEEN :start AND :end
+      GROUP BY 1
+     UNION ALL
+     SELECT to_char(payment_date, 'YYYY-MM'), 'expense', SUM(amount)
+       FROM expense_entries
+      WHERE user_id = :userId AND status = 'paid' AND payment_date BETWEEN :start AND :end
+      GROUP BY 1`,
     { replacements: { userId, start, end }, type: QueryTypes.SELECT },
   );
   return months.map((m) => {
@@ -75,8 +90,8 @@ async function expensesByCategory(userId, query) {
   const { start, end } = monthRange(period.year, period.month);
   const rows = await sequelize.query(
     `SELECT c.id, c.name, c.color, c.icon, SUM(t.amount) AS total
-       FROM transactions t JOIN categories c ON c.id = t.category_id
-      WHERE t.user_id = :userId AND t.type = 'expense' AND t.status = 'paid'
+       FROM expense_entries t JOIN categories c ON c.id = t.category_id
+      WHERE t.user_id = :userId AND t.status = 'paid'
         AND t.payment_date BETWEEN :start AND :end
       GROUP BY c.id ORDER BY total DESC`,
     { replacements: { userId, start, end }, type: QueryTypes.SELECT },
@@ -142,13 +157,17 @@ async function upcoming(userId, { limit = 6 } = {}) {
 
 async function overview(userId, query) {
   const period = resolvePeriod(query);
-  const [budget, goals] = await Promise.all([
+  const [budget, goals, invoices] = await Promise.all([
     budgetService.findByPeriod(userId, period),
     goalService.list(userId, { status: 'active' }),
+    creditCardService.listAllInvoices(userId, {}),
   ]);
   return {
     budget_alerts: budget ? budget.items.filter((i) => i.alert !== 'ok') : [],
     goals: goals.slice(0, 4),
+    // Faturas fechadas/vencidas aguardando pagamento
+    invoices_to_pay: invoices.filter((i) => ['closed', 'overdue'].includes(i.effective_status) && i.total_amount > 0)
+      .sort((a, b) => a.due_date.localeCompare(b.due_date)),
   };
 }
 

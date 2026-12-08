@@ -12,6 +12,8 @@ const goalV = require('../validators/goals');
 const budgetV = require('../validators/budgets');
 const reportV = require('../validators/reports');
 const adminV = require('../validators/admin');
+const cardV = require('../validators/creditCards');
+const recV = require('../validators/recurrences');
 
 const auth = require('../controllers/authController');
 const users = require('../controllers/userController');
@@ -24,6 +26,9 @@ const budgets = require('../controllers/budgetController');
 const dashboard = require('../controllers/dashboardController');
 const reports = require('../controllers/reportController');
 const admin = require('../controllers/adminController');
+const cards = require('../controllers/creditCardController');
+const recurrences = require('../controllers/recurrenceController');
+const jobs = require('../controllers/jobController');
 
 const router = Router();
 const byId = v({ params: idParams });
@@ -36,6 +41,9 @@ router.post('/auth/register', authLimiter, v({ body: authV.register }), auth.reg
 router.post('/auth/login', authLimiter, v({ body: authV.login }), auth.login);
 router.post('/auth/forgot-password', authLimiter, v({ body: authV.forgotPassword }), auth.forgotPassword);
 router.post('/auth/reset-password', authLimiter, v({ body: authV.resetPassword }), auth.resetPassword);
+
+// ---------- Jobs agendados (Vercel Cron / cron externo), protegidos por CRON_SECRET ----------
+router.get('/jobs/recurrences', jobs.recurrences);
 
 // ---------- A partir daqui tudo exige JWT (RN005) ----------
 router.use(authenticate);
@@ -96,10 +104,36 @@ router.put('/budgets/:id', v({ params: idParams, body: budgetV.update }), budget
 router.delete('/budgets/:id', byId, budgets.remove);
 router.get('/budgets/:id/progress', byId, budgets.progress);
 
+router.get('/recurrences', v({ query: recV.list }), recurrences.list);
+router.post('/recurrences', v({ body: recV.create }), recurrences.create);
+router.get('/recurrences/:id', byId, recurrences.get);
+router.put('/recurrences/:id', v({ params: idParams, body: recV.update }), recurrences.update);
+router.patch('/recurrences/:id/pause', byId, recurrences.pause);
+router.patch('/recurrences/:id/resume', byId, recurrences.resume);
+router.delete('/recurrences/:id', byId, recurrences.end);
+
+router.get('/credit-cards', v({ query: cardV.list }), cards.list);
+router.post('/credit-cards', v({ body: cardV.create }), cards.create);
+router.get('/credit-cards/:id', byId, cards.get);
+router.put('/credit-cards/:id', v({ params: idParams, body: cardV.update }), cards.update);
+router.delete('/credit-cards/:id', byId, cards.remove);
+router.get('/credit-cards/:id/invoices', byId, cards.invoices);
+
+router.get('/invoices', v({ query: cardV.listInvoices }), cards.allInvoices);
+router.get('/invoices/:id', byId, cards.invoice);
+router.patch('/invoices/:id/pay', v({ params: idParams, body: cardV.payInvoice }), cards.payInvoice);
+
+router.get('/purchases', v({ query: cardV.listPurchases }), cards.purchases);
+router.post('/purchases', v({ body: cardV.createPurchase }), cards.createPurchase);
+router.get('/purchases/:id', byId, cards.purchase);
+router.get('/purchases/:id/installments', byId, cards.installments);
+router.delete('/purchases/:id', byId, cards.cancelPurchase);
+
 router.get('/reports/income', v({ query: reportV.filters }), reports.income);
 router.get('/reports/expenses', v({ query: reportV.filters }), reports.expenses);
 router.get('/reports/cash-flow', v({ query: reportV.filters }), reports.cashFlow);
 router.get('/reports/goals', reports.goals);
+router.get('/reports/credit-cards', v({ query: reportV.filters }), reports.creditCards);
 router.get('/reports/export/csv', v({ query: reportV.exportCsv }), reports.exportCsv);
 
 // ---------- Administração ----------

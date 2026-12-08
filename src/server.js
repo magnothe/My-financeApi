@@ -1,6 +1,7 @@
 const app = require('./app');
 const { port } = require('./config/env');
 const { sequelize } = require('./models');
+const { startRecurrenceJob } = require('./jobs/recurrenceJob');
 
 async function start() {
   try {
@@ -11,6 +12,7 @@ async function start() {
     process.exit(1);
   }
   app.listen(port, () => console.log(`🚀 MyFinance API rodando em http://localhost:${port}`));
+  startRecurrenceJob();
 }
 
 start();

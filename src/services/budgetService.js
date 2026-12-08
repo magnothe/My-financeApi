@@ -65,8 +65,8 @@ async function remove(userId, id) {
 async function progressFor(userId, budget) {
   const { start, end } = monthRange(budget.year, budget.month);
   const rows = await sequelize.query(
-    `SELECT category_id, SUM(amount) AS spent FROM transactions
-      WHERE user_id = :userId AND type = 'expense' AND status = 'paid'
+    `SELECT category_id, SUM(amount) AS spent FROM expense_entries
+      WHERE user_id = :userId AND status = 'paid'
         AND payment_date BETWEEN :start AND :end
       GROUP BY category_id`,
     { replacements: { userId, start, end }, type: QueryTypes.SELECT },
