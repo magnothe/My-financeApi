@@ -1,4 +1,4 @@
-const { QueryTypes, fn, col } = require('sequelize');
+const { QueryTypes, Op, fn, col } = require('sequelize');
 const { Transaction, sequelize } = require('../models');
 const { toCents, centsToNumber } = require('../utils/money');
 const { monthRange, lastMonths, currentPeriod, monthKey, today, previousDay } = require('../utils/date');
@@ -119,9 +119,10 @@ async function cashFlow(userId, query) {
 
 async function recentTransactions(userId, { limit = 8 } = {}) {
   const rows = await Transaction.findAll({
-    where: { user_id: userId },
     include: INCLUDE,
-    order: [['updated_at', 'DESC']],
+    // Mais recentes pela data do fato (pagamento ou competência), com desempate pela edição
+    order: [[fn('COALESCE', col('Transaction.payment_date'), col('Transaction.competence_date')), 'DESC'], ['updated_at', 'DESC'], ['id', 'DESC']],
+    where: { user_id: userId, [Op.or]: [{ status: { [Op.ne]: 'pending' } }, { competence_date: { [Op.lte]: today() } }] },
     limit,
   });
   return rows.map(serializeTransaction);

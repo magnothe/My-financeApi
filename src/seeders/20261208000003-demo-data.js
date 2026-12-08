@@ -30,7 +30,7 @@ module.exports = {
       { user_id: user.id, name: 'Poupança', type: 'savings', institution: 'Banco Roxo', initial_balance: '8000.00', color: '#0EA5E9', status: 'active', ...stamps },
       { user_id: user.id, name: 'Carteira', type: 'cash', institution: null, initial_balance: '250.00', color: '#F59E0B', status: 'active', ...stamps },
     ], { returning: true });
-    const [checking, savings, wallet] = accounts;
+    const [checking, savings] = accounts;
 
     const [cats] = await q.query('SELECT id, name, type FROM categories WHERE user_id IS NULL');
     const cat = (name, type) => cats.find((c) => c.name === name && c.type === type).id;
@@ -46,12 +46,12 @@ module.exports = {
         ['income', 'Projeto freelance', vary(900, 1400), 'Freelance', checking.id, 18],
         ['expense', 'Aluguel', '2200.00', 'Moradia', checking.id, 10],
         ['expense', 'Supermercado', vary(780, 260), 'Alimentação', checking.id, 8],
-        ['expense', 'Restaurantes', vary(240, 180), 'Alimentação', wallet.id, 21],
+        ['expense', 'Restaurantes', vary(240, 180), 'Alimentação', checking.id, 21],
         ['expense', 'Combustível', vary(320, 120), 'Transporte', checking.id, 14],
         ['expense', 'Internet + Streaming', '189.90', 'Assinaturas', checking.id, 15],
         ['expense', 'Energia elétrica', vary(160, 90), 'Contas domésticas', checking.id, 20],
         ['expense', 'Academia', '119.90', 'Saúde', checking.id, 5],
-        ['expense', 'Cinema e passeios', vary(150, 200), 'Lazer', wallet.id, 25],
+        ['expense', 'Cinema e passeios', vary(150, 200), 'Lazer', checking.id, 25],
       ];
       if (back % 2 === 0) plan.push(['expense', 'Compras online', vary(300, 500), 'Compras', checking.id, 12]);
       if (back === 3) plan.push(['expense', 'Curso de inglês', '450.00', 'Educação', checking.id, 9]);
